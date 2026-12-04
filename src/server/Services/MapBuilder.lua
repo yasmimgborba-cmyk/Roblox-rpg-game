@@ -13,7 +13,7 @@ local terrain = workspace.Terrain
 local mapFolder
 
 local PATH_HALF_WIDTH = 6
-local LAST_ZONE = #Config.Enemies
+local LAST_ZONE = #Config.Worlds
 local EDGE = Config.GetZoneEnd(LAST_ZONE)
 
 local terrainParams = RaycastParams.new()
@@ -23,7 +23,7 @@ terrainParams.FilterDescendantsInstances = { terrain }
 local overlapParams = OverlapParams.new()
 overlapParams.FilterType = Enum.RaycastFilterType.Include
 
-local BAD_GROUND = { [M.Water] = true, [M.CrackedLava] = true }
+local BAD_GROUND = { [M.Water] = true, [M.CrackedLava] = true, [M.Ice] = true }
 
 -- ===================== Utilidades =====================
 
@@ -309,72 +309,118 @@ local function pond(position, radius)
 	terrain:FillCylinder(CFrame.new(position.X, -1.6, position.Z), 3, radius, M.Water)
 end
 
--- ===================== Temas das zonas =====================
--- Um tema por monstro, na mesma ordem do Config.Enemies
+-- Mais enfeites para os mundos novos
+
+local function crystalCluster(position, scale, color)
+	local model = group("Cristais")
+	local count = rng:NextInteger(3, 5)
+	for i = 1, count do
+		local height = rng:NextNumber(2.5, 6) * scale
+		local tilt = CFrame.Angles(rng:NextNumber(-0.45, 0.45), rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.45, 0.45))
+		local cf = CFrame.new(position + Vector3.new(rng:NextNumber(-1, 1) * scale, 0, rng:NextNumber(-1, 1) * scale)) * tilt * CFrame.new(0, height / 2, 0)
+		local crystal = part({ Size = Vector3.new(0.9, height, 0.9) * Vector3.new(scale, 1, scale), CFrame = cf, Color = color:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0, 0.35)), Material = M.Glass, Transparency = 0.2, Reflectance = 0.15 }, model)
+		if i == 1 then
+			local glow = part(decorProps({ Size = crystal.Size * 0.6, CFrame = cf, Color = color, Material = M.Neon, Transparency = 0.3 }), model)
+			addLight(glow, color, 14 * scale, 1.2)
+		end
+	end
+end
+
+local function snowPine(position, scale)
+	pineTree(position, scale, Color3.fromRGB(45, 95, 70))
+	local model = group("NevePinheiro")
+	for i = 0, 3 do
+		local diameter = (8 - 1.8 * i) * scale * 0.9
+		local y = 4 * scale + i * 2.1 * scale + 0.95 * scale
+		vcyl(position + Vector3.new(0, y, 0), 0.3 * scale, diameter, decorProps({ Color = Color3.fromRGB(245, 250, 255), Material = M.Snow }), model)
+	end
+end
+
+local function iceSpike(position, scale)
+	local steps = { { 3, 0 }, { 2.2, 2.6 }, { 1.4, 4.8 }, { 0.8, 6.5 } }
+	for _, step in ipairs(steps) do
+		terrain:FillBall(position + Vector3.new(0, step[2] * scale, 0), step[1] * scale, M.Glacier)
+	end
+end
+
+local function frozenPond(position, radius)
+	clearAbove(position, radius + 3)
+	terrain:FillCylinder(CFrame.new(position.X, -1.5, position.Z), 3, radius + 2.5, M.Snow)
+	terrain:FillCylinder(CFrame.new(position.X, -1.2, position.Z), 2.6, radius, M.Ice)
+end
+
+local function snowman(position)
+	local model = group("BonecoDeNeve")
+	local white = Color3.fromRGB(245, 248, 255)
+	ball(position + Vector3.new(0, 1.4, 0), 3, { Color = white, Material = M.Snow }, model)
+	ball(position + Vector3.new(0, 3.5, 0), 2.2, { Color = white, Material = M.Snow }, model)
+	ball(position + Vector3.new(0, 5.1, 0), 1.6, { Color = white, Material = M.Snow }, model)
+	part(decorProps({ Size = Vector3.new(0.25, 0.25, 0.8), Position = position + Vector3.new(0, 5.1, -0.9), Color = Color3.fromRGB(255, 140, 40) }), model)
+end
+
+local function ruinColumn(position, scale)
+	local model = group("Ruina")
+	local height = rng:NextNumber(4, 11) * scale
+	local stone = Color3.fromRGB(150, 140, 165)
+	vcyl(position + Vector3.new(0, 0.5 * scale, 0), 1 * scale, 3.4 * scale, { Color = stone, Material = M.Marble }, model)
+	local column = vcyl(position + Vector3.new(0, height / 2 + scale, 0), height, 2.2 * scale, { Color = stone, Material = M.Marble }, model)
+	column.CFrame = column.CFrame * CFrame.Angles(rng:NextNumber(-0.08, 0.08), 0, 0)
+	if rng:NextNumber() < 0.5 then
+		ball(position + Vector3.new(rng:NextNumber(-3, 3), 0.9 * scale, rng:NextNumber(-3, 3)), 1.8 * scale, { Color = stone, Material = M.Marble }, model)
+	end
+end
+
+-- ===================== Temas dos mundos =====================
+-- Config.Worlds[i].Theme escolhe qual destes usar
 
 local THEMES = {
-	{ -- Campo dos Slimes
-		Ground = M.Grass, Color = Color3.fromRGB(110, 185, 75),
+	meadow = {
+		Ground = M.Grass, Color = Color3.fromRGB(110, 190, 75),
 		Terrain = function(zone)
 			for _ = 1, 2 do
 				pond(terrainSpot(zone, 12), rng:NextNumber(6, 9))
 			end
 		end,
 		Decorate = function(zone)
-			scatter(zone, 16, 5, function(p) roundTree(p, rng:NextNumber(0.9, 1.3), Color3.fromRGB(95, 175, 60)) end)
-			scatter(zone, 25, 2.5, function(p) bush(p, rng:NextNumber(0.8, 1.2), Color3.fromRGB(80, 160, 55)) end)
-			scatter(zone, 80, 0.6, flower)
+			scatter(zone, 18, 5, function(p) roundTree(p, rng:NextNumber(0.9, 1.4), Color3.fromRGB(95, 180, 60)) end)
+			scatter(zone, 25, 2.5, function(p) bush(p, rng:NextNumber(0.8, 1.2), Color3.fromRGB(80, 165, 55)) end)
+			scatter(zone, 14, 1.5, function(p) mushroom(p, rng:NextNumber(0.7, 1.2)) end)
+			scatter(zone, 90, 0.6, flower)
 		end,
 	},
-	{ -- Floresta Goblin
-		Ground = M.LeafyGrass, Color = Color3.fromRGB(70, 125, 50),
-		Terrain = function(zone)
-			for _ = 1, 10 do
-				boulder(terrainSpot(zone, 6), rng:NextNumber(2, 4), M.Rock)
-			end
-		end,
-		Decorate = function(zone)
-			for _ = 1, 3 do
-				local p = findSpot(zone, 6)
-				if p then
-					campfire(p)
-				end
-			end
-			scatter(zone, 45, 5, function(p) roundTree(p, rng:NextNumber(1, 1.5), Color3.fromRGB(55, 120, 45)) end)
-			scatter(zone, 30, 4, function(p) pineTree(p, rng:NextNumber(1, 1.6), Color3.fromRGB(40, 95, 50)) end)
-			scatter(zone, 18, 1.5, function(p) mushroom(p, rng:NextNumber(0.8, 1.4)) end)
-			scatter(zone, 15, 2.5, function(p) bush(p, 1, Color3.fromRGB(50, 110, 45)) end)
-		end,
-	},
-	{ -- Cemitério Sombrio
-		Ground = M.Ground, Color = Color3.fromRGB(80, 70, 75),
-		Terrain = function(zone)
-			for _ = 1, 8 do
-				boulder(terrainSpot(zone, 6), rng:NextNumber(2, 3.5), M.Slate)
-			end
-		end,
-		Decorate = function(zone)
-			scatter(zone, 12, 3, function(p) lantern(p, Color3.fromRGB(170, 110, 255), 6) end)
-			scatter(zone, 18, 4, function(p) deadTree(p, rng:NextNumber(0.9, 1.3), Color3.fromRGB(60, 50, 50)) end)
-			scatter(zone, 70, 2.2, tombstone)
-		end,
-	},
-	{ -- Cânion dos Ogros
-		Ground = M.Sandstone, Color = Color3.fromRGB(195, 140, 90),
+	crystal = {
+		Ground = M.LeafyGrass, Color = Color3.fromRGB(60, 120, 85),
 		Terrain = function(zone)
 			for _ = 1, 12 do
-				rockPillar(terrainSpot(zone, 10), rng:NextNumber(0.8, 1.3), M.Sandstone)
-			end
-			for _ = 1, 40 do
-				boulder(terrainSpot(zone, 8), rng:NextNumber(3, 7), M.Rock)
+				boulder(terrainSpot(zone, 6), rng:NextNumber(2, 4), M.Slate)
 			end
 		end,
 		Decorate = function(zone)
-			scatter(zone, 5, 6, campfire)
-			scatter(zone, 30, 2, function(p) deadTree(p, rng:NextNumber(0.35, 0.5), Color3.fromRGB(120, 90, 60)) end)
+			scatter(zone, 22, 4, function(p) crystalCluster(p, rng:NextNumber(0.8, 1.5), Color3.fromRGB(110, 220, 255)) end)
+			scatter(zone, 10, 4, function(p) crystalCluster(p, rng:NextNumber(0.8, 1.3), Color3.fromRGB(190, 120, 255)) end)
+			scatter(zone, 40, 5, function(p) roundTree(p, rng:NextNumber(1, 1.5), Color3.fromRGB(50, 130, 110)) end)
+			scatter(zone, 25, 4, function(p) pineTree(p, rng:NextNumber(1, 1.6), Color3.fromRGB(35, 95, 80)) end)
+			scatter(zone, 12, 3, function(p) lantern(p, Color3.fromRGB(120, 220, 255), 5) end)
 		end,
 	},
-	{ -- Vulcão do Dragão
+	frozen = {
+		Ground = M.Snow, Color = Color3.fromRGB(235, 242, 252),
+		Terrain = function(zone)
+			for _ = 1, 3 do
+				frozenPond(terrainSpot(zone, 12), rng:NextNumber(7, 11))
+			end
+			for _ = 1, 22 do
+				iceSpike(terrainSpot(zone, 6), rng:NextNumber(0.8, 1.6))
+			end
+		end,
+		Decorate = function(zone)
+			scatter(zone, 40, 4, function(p) snowPine(p, rng:NextNumber(1, 1.6)) end)
+			scatter(zone, 14, 3, function(p) crystalCluster(p, rng:NextNumber(0.7, 1.1), Color3.fromRGB(180, 235, 255)) end)
+			scatter(zone, 6, 3, snowman)
+			scatter(zone, 4, 6, campfire)
+		end,
+	},
+	lava = {
 		Ground = M.Basalt, Color = Color3.fromRGB(55, 48, 48),
 		Terrain = function(zone)
 			for _ = 1, 20 do
@@ -388,9 +434,31 @@ local THEMES = {
 			scatter(zone, 18, 3, function(p) deadTree(p, rng:NextNumber(0.8, 1.1), Color3.fromRGB(30, 25, 25)) end)
 		end,
 	},
+	dragon = {
+		Ground = M.Slate, Color = Color3.fromRGB(75, 60, 95),
+		Terrain = function(zone)
+			for _ = 1, 12 do
+				rockPillar(terrainSpot(zone, 10), rng:NextNumber(0.9, 1.4), M.Rock)
+			end
+			for _ = 1, 25 do
+				boulder(terrainSpot(zone, 8), rng:NextNumber(3, 6), M.Basalt)
+			end
+		end,
+		Decorate = function(zone)
+			scatter(zone, 24, 4, function(p) crystalCluster(p, rng:NextNumber(1, 1.8), Color3.fromRGB(190, 110, 255)) end)
+			scatter(zone, 22, 4, function(p) ruinColumn(p, rng:NextNumber(0.9, 1.3)) end)
+			scatter(zone, 14, 3, function(p) lantern(p, Color3.fromRGB(200, 120, 255), 6) end)
+			scatter(zone, 10, 3, function(p) deadTree(p, rng:NextNumber(0.8, 1.2), Color3.fromRGB(40, 30, 45)) end)
+		end,
+	},
 }
 
 local DEFAULT_THEME = { Ground = M.Grass, Color = Color3.fromRGB(110, 185, 75) }
+
+local function getTheme(zone)
+	local world = Config.Worlds[zone]
+	return (world and THEMES[world.Theme]) or DEFAULT_THEME
+end
 
 -- ===================== Partes do mapa =====================
 
@@ -456,20 +524,23 @@ local function buildTerrain()
 	terrain:SetMaterialColor(M.Sand, Color3.fromRGB(220, 200, 150))
 	terrain:SetMaterialColor(M.Slate, Color3.fromRGB(95, 95, 105))
 	terrain:SetMaterialColor(M.CrackedLava, Color3.fromRGB(255, 90, 20))
+	terrain:SetMaterialColor(M.Glacier, Color3.fromRGB(170, 220, 245))
+	terrain:SetMaterialColor(M.Ice, Color3.fromRGB(190, 230, 250))
+	terrain:SetMaterialColor(M.Basalt, Color3.fromRGB(55, 48, 48))
 
 	-- Base de pedra embaixo de tudo
 	terrain:FillCylinder(CFrame.new(0, -6, 0), 12, EDGE + 90, M.Rock)
 
 	-- Anéis das zonas, de fora para dentro
 	for zone = LAST_ZONE, 1, -1 do
-		local theme = THEMES[zone] or DEFAULT_THEME
+		local theme = getTheme(zone)
 		terrain:SetMaterialColor(theme.Ground, theme.Color)
 		terrain:FillCylinder(CFrame.new(0, -4, 0), 8, Config.GetZoneEnd(zone), theme.Ground)
 	end
 
 	-- Morros suaves
 	for zone = 1, LAST_ZONE do
-		local theme = THEMES[zone] or DEFAULT_THEME
+		local theme = getTheme(zone)
 		for _ = 1, 22 do
 			local radius = rng:NextNumber(8, 16)
 			local point = terrainSpot(zone, radius)
@@ -479,8 +550,8 @@ local function buildTerrain()
 
 	-- Recursos especiais de cada zona (lagos, lava, rochas)
 	for zone = 1, LAST_ZONE do
-		local theme = THEMES[zone]
-		if theme and theme.Terrain then
+		local theme = getTheme(zone)
+		if theme.Terrain then
 			theme.Terrain(zone)
 		end
 	end
@@ -529,6 +600,20 @@ local function buildVillage()
 		lantern(Vector3.new(math.cos(angle) * r, 0, math.sin(angle) * r), Color3.fromRGB(255, 210, 140), 7)
 	end
 
+	-- Barracas de ovos em arco, ao sul da praça (fora do caminho)
+	local eggCount = #Config.Eggs
+	for index, egg in ipairs(Config.Eggs) do
+		local t = (index - 0.5) / eggCount
+		local angle = math.rad(35 + t * 110)
+		local radius = Config.PlazaRadius + 5
+		local position = Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
+		local ground = groundAt(position.X, position.Z)
+		MapBuilder.BuildEggStand(Vector3.new(position.X, ground.Y, position.Z), index, egg)
+	end
+
+	-- Loja de armas, a oeste da praça
+	MapBuilder.BuildWeaponStand(Vector3.new(-(Config.PlazaRadius + 4), 0, -6))
+
 	-- Ponto de nascimento ao sul da fonte
 	local spawn = workspace:FindFirstChildOfClass("SpawnLocation") or Instance.new("SpawnLocation")
 	spawn.Size = Vector3.new(8, 0.4, 8)
@@ -546,6 +631,7 @@ end
 
 local function buildGate(z, title, color)
 	local model = group("Portao")
+	model.Name = "Gate"
 	local stone = Color3.fromRGB(140, 135, 130)
 	for _, x in ipairs({ -PATH_HALF_WIDTH - 1.5, PATH_HALF_WIDTH + 1.5 }) do
 		part({ Size = Vector3.new(2.5, 14, 2.5), Position = Vector3.new(x, 7, z), Color = stone, Material = M.Cobblestone }, model)
@@ -573,6 +659,162 @@ local function buildGate(z, title, color)
 		text.TextStrokeTransparency = 0
 		text.Parent = gui
 	end
+	return model
+end
+
+-- Barreira mágica em volta de um mundo trancado (anel de painéis brilhantes).
+-- O servidor mantém sólida; o cliente abre as dos mundos desbloqueados.
+local function buildBarrier(zone, world)
+	local folder = mapFolder:FindFirstChild("Barriers")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "Barriers"
+		folder.Parent = mapFolder
+	end
+	local ring = Instance.new("Model")
+	ring.Name = "Barrier_" .. zone
+	ring:SetAttribute("World", zone)
+	local radius = world.Inner
+	local segments = math.max(24, math.floor(2 * math.pi * radius / 12))
+	local width = 2 * math.pi * radius / segments + 0.6
+	for i = 1, segments do
+		local angle = (i / segments) * math.pi * 2
+		local position = Vector3.new(math.cos(angle) * radius, 7, math.sin(angle) * radius)
+		local wall = Instance.new("Part")
+		wall.Anchored = true
+		wall.Size = Vector3.new(width, 22, 1)
+		wall.CFrame = CFrame.lookAt(position, Vector3.new(0, 7, 0))
+		wall.Material = M.ForceField
+		wall.Color = world.Color
+		wall.Transparency = 0.3
+		wall.CanQuery = false
+		wall.CanTouch = false
+		wall.CastShadow = false
+		wall.Parent = ring
+	end
+	ring.Parent = folder
+end
+
+-- Barraca de ovo: balcão, ovo grande brilhando e placa com as chances
+function MapBuilder.BuildEggStand(position, index, egg)
+	local model = group("EggStand")
+	model.Name = "EggStand_" .. index
+	model:SetAttribute("EggIndex", index)
+	local cf = CFrame.lookAt(position, Vector3.new(0, position.Y, 0))
+	local wood = Color3.fromRGB(120, 80, 50)
+	part({ Size = Vector3.new(5, 1.2, 5), CFrame = cf * CFrame.new(0, 0.6, 0), Color = Color3.fromRGB(200, 195, 185), Material = M.Marble }, model)
+	part({ Size = Vector3.new(4, 0.4, 4), CFrame = cf * CFrame.new(0, 1.4, 0), Color = egg.Color, Material = M.Neon, Transparency = 0.4 }, model)
+	-- telhadinho
+	for _, x in ipairs({ -2.1, 2.1 }) do
+		part({ Size = Vector3.new(0.4, 6.5, 0.4), CFrame = cf * CFrame.new(x, 3.25, 2), Color = wood, Material = M.Wood }, model)
+	end
+	part({ Size = Vector3.new(5.4, 0.4, 3), CFrame = cf * CFrame.new(0, 6.6, 1.1) * CFrame.Angles(-0.35, 0, 0), Color = egg.Color:Lerp(Color3.new(1, 1, 1), 0.3), Material = M.SmoothPlastic }, model)
+	-- o ovo
+	local eggPart = Instance.new("Part")
+	eggPart.Name = "Egg"
+	eggPart.Shape = Enum.PartType.Ball
+	eggPart.Size = Vector3.new(2.6, 2.6, 2.6)
+	eggPart.CFrame = cf * CFrame.new(0, 3.2, 0)
+	eggPart.Color = egg.Color
+	eggPart.Material = M.SmoothPlastic
+	eggPart.Anchored = true
+	eggPart.Parent = model
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Scale = Vector3.new(0.85, 1.1, 0.85)
+	mesh.Parent = eggPart
+	addLight(eggPart, egg.Color, 12, 1)
+	local sparkles = Instance.new("Sparkles")
+	sparkles.SparkleColor = egg.Color
+	sparkles.Parent = eggPart
+
+	-- Placa de chances (precisa aparecer antes da compra)
+	local board = Instance.new("BillboardGui")
+	board.Name = "Odds"
+	board.Size = UDim2.fromScale(5.5, 4.6)
+	board.StudsOffset = Vector3.new(0, 4.4, 0)
+	board.MaxDistance = 28
+	board.LightInfluence = 0
+	board.Parent = eggPart
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundColor3 = Color3.fromRGB(20, 22, 32)
+	frame.BackgroundTransparency = 0.15
+	frame.Parent = board
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.08, 0)
+	corner.Parent = frame
+	local padding = Instance.new("UIPadding")
+	padding.PaddingTop = UDim.new(0.04, 0)
+	padding.PaddingBottom = UDim.new(0.04, 0)
+	padding.PaddingLeft = UDim.new(0.05, 0)
+	padding.PaddingRight = UDim.new(0.05, 0)
+	padding.Parent = frame
+	local layout = Instance.new("UIListLayout")
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = frame
+	local title = Instance.new("TextLabel")
+	title.Name = "Title"
+	title.Size = UDim2.fromScale(1, 0.18)
+	title.BackgroundTransparency = 1
+	title.Text = egg.Name .. " · " .. Config.FormatNumber(egg.Price)
+	title.TextScaled = true
+	title.Font = Enum.Font.GothamBlack
+	title.TextColor3 = egg.Color
+	title.LayoutOrder = 0
+	title.Parent = frame
+	local chances = Config.GetEggChances(false)
+	for rarity, info in ipairs(Config.Rarities) do
+		local row = Instance.new("TextLabel")
+		row.Name = "Row" .. rarity
+		row.Size = UDim2.fromScale(1, 0.13)
+		row.BackgroundTransparency = 1
+		row.TextScaled = true
+		row.Font = Enum.Font.GothamBold
+		row.TextXAlignment = Enum.TextXAlignment.Left
+		row.TextColor3 = info.Color
+		row.RichText = true
+		row.Text = egg.Pets[rarity] .. "  <font color=\"#FFFFFF\">" .. Config.FormatChance(chances[rarity]) .. "</font>"
+		row.LayoutOrder = rarity
+		row.Parent = frame
+	end
+	return model
+end
+
+-- Loja de armas: balcão com espadas em exposição e um ProximityPrompt
+function MapBuilder.BuildWeaponStand(position)
+	local ground = groundAt(position.X, position.Z)
+	position = Vector3.new(position.X, ground.Y, position.Z)
+	local model = group("WeaponShop")
+	model.Name = "WeaponShop"
+	local cf = CFrame.lookAt(position, Vector3.new(0, position.Y, position.Z))
+	local wood = Color3.fromRGB(120, 80, 50)
+	part({ Size = Vector3.new(8, 3, 3), CFrame = cf * CFrame.new(0, 1.5, 0), Color = wood, Material = M.WoodPlanks }, model)
+	part({ Size = Vector3.new(8.4, 0.3, 3.4), CFrame = cf * CFrame.new(0, 3.1, 0), Color = Color3.fromRGB(90, 60, 40), Material = M.Wood }, model)
+	for _, x in ipairs({ -3.8, 3.8 }) do
+		part({ Size = Vector3.new(0.5, 8, 0.5), CFrame = cf * CFrame.new(x, 4, 1.4), Color = wood, Material = M.Wood }, model)
+	end
+	-- toldo listrado
+	for i = 0, 5 do
+		local color = (i % 2 == 0) and Color3.fromRGB(230, 60, 60) or Color3.fromRGB(250, 245, 235)
+		part({ Size = Vector3.new(1.4, 0.3, 4), CFrame = cf * CFrame.new(-3.5 + i * 1.4, 7.9, 0.4) * CFrame.Angles(-0.3, 0, 0), Color = color }, model)
+	end
+	-- espadas em exposição
+	for i = 1, 3 do
+		local weapon = Config.Weapons[i + 1]
+		part(decorProps({ Size = Vector3.new(0.3, 2.6, 0.12), CFrame = cf * CFrame.new(-2 + (i - 1) * 2, 4.6, 1.2), Color = weapon.Color, Material = weapon.Material }), model)
+		part(decorProps({ Size = Vector3.new(1, 0.2, 0.3), CFrame = cf * CFrame.new(-2 + (i - 1) * 2, 3.4, 1.2), Color = Color3.fromRGB(70, 50, 35) }), model)
+	end
+	local anchor = part({ Size = Vector3.new(1, 1, 1), CFrame = cf * CFrame.new(0, 3.8, -1), Transparency = 1, CanCollide = false }, model)
+	anchor.Name = "PromptAnchor"
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "OpenWeapons"
+	prompt.ActionText = "Ver armas"
+	prompt.ObjectText = "Ferreiro"
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = anchor
+	return model
 end
 
 function MapBuilder.Build()
@@ -594,13 +836,17 @@ function MapBuilder.Build()
 	buildTerrain()
 	buildVillage()
 
-	for zone, enemy in ipairs(Config.Enemies) do
-		buildGate(-Config.GetZoneStart(zone), enemy.Zone or enemy.Name, enemy.Color)
+	for zone, world in ipairs(Config.Worlds) do
+		local gate = buildGate(-world.Inner, world.Name, world.Color)
+		gate:SetAttribute("World", zone)
+		if zone > 1 then
+			buildBarrier(zone, world)
+		end
 	end
 
 	for zone = 1, LAST_ZONE do
-		local theme = THEMES[zone]
-		if theme and theme.Decorate then
+		local theme = getTheme(zone)
+		if theme.Decorate then
 			theme.Decorate(zone)
 		end
 	end

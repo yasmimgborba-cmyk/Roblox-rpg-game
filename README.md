@@ -1,84 +1,75 @@
-# Caçadores de Monstros (Roblox)
+# Slime Hunter (Roblox)
 
-Simulador RPG: clique nos monstros, ganhe moedas, compre armas melhores e renasça para ganhar bônus permanente. Feito para gerar Robux sozinho enquanto as pessoas jogam.
+Simulador RPG de caçar slimes. O jogador ataca monstros, ganha moedas, compra espadas, abre ovos de pets, desbloqueia mundos e renasce para ficar mais forte. Feito para gerar Robux com gamepasses, produtos e Premium Payouts.
+
+## Loop do jogo
+
+1. Nascer na **Vila Inicial** (fonte, ferreiro e barracas de ovos).
+2. Ir para o **Green Meadows** e atacar slimes (clique ou toque em qualquer lugar: o golpe acerta o monstro mais próximo).
+3. Ganhar moedas. Quem ajuda a derrotar um monstro ganha uma parte, proporcional ao dano causado.
+4. Comprar espadas no ferreiro e abrir ovos para ganhar pets (cada pet soma dano).
+5. Desbloquear o próximo mundo no menu **Mundos**.
+6. Renascer para ganhar bônus permanente de moedas (mantém mundos e pets).
+
+## Mundos
+
+| Mundo | Preço | Monstros |
+|---|---|---|
+| Green Meadows | grátis | Green Slime, Blue Slime, Cogumelo Bravo |
+| Crystal Forest | 5K | Magic Slime, Crystal Slime |
+| Frozen Kingdom | 25K | Ice Slime, Snow King |
+| Lava Lands | 100K | Lava Slime, Golem de Magma |
+| Dragon Realm | 500K | Dragon Slime, Dragão Ancião (boss) |
+
+Cada mundo é um anel em volta da vila, com visual próprio e uma barreira mágica até ser desbloqueado.
 
 ## Como o jogo gera dinheiro
 
-| Fonte | O que é | Arquivo |
+| Fonte | Itens | Onde configurar |
 |---|---|---|
-| **Gamepasses** | 2x Moedas, 2x Dano, Ataque Automático (compra única) | `src/shared/Config.lua` → `GamePasses` |
-| **Pacotes de moedas** | Compras repetíveis. Rendem mais conforme o jogador renasce | `Config.DevProducts` |
-| **Premium Payouts** | O Roblox te paga pelo tempo que jogadores Premium passam no jogo. É automático, não precisa de código | — |
+| **Gamepasses** | VIP, +2 Pets Equipados, Ataque Automático, 2x Moedas, 2x Sorte | `Config.GamePasses` |
+| **Developer Products** | 3 pacotes de moedas, Boost 2x Moedas e Boost 2x Sorte (15 min) | `Config.DevProducts` |
+| **Premium Payouts** | O Roblox paga pelo tempo de assinantes no jogo (automático) | — |
 
-Jogadores Premium ganham +10% de moedas. Isso faz eles jogarem mais tempo, e aí o Premium Payouts rende mais.
+**Regra dos ovos (itens aleatórios pagos):** como dá para comprar moedas com Robux, as chances de cada pet aparecem em cima de cada ovo, antes da compra. Nos países onde a lei restringe isso, o jogo esconde os produtos que ligam Robux aos ovos (moedas, boosts e 2x Sorte), e os ovos ficam só com moedas ganhas jogando.
 
 ## Estrutura
 
 ```
-src/shared/Config.lua                     → preços, armas, monstros, IDs de Robux
-src/server/Main.server.lua                → inicia tudo
-src/server/Services/DataService.lua       → salva o progresso
-src/server/Services/MonetizationService.lua → gamepasses e compras
-src/server/Services/CombatService.lua     → monstros e combate
-src/server/Services/MapBuilder.lua        → gera o mapa inteiro (terreno, zonas, enfeites, luz)
-src/client/UI.client.lua                  → interface do jogador
-src/client/ZoneAmbience.client.lua        → clima e nome de cada zona
+src/shared/Config.lua                       → todos os números: armas, mundos, monstros, ovos, Robux
+src/server/Main.server.lua                  → liga tudo e cria os Remotes
+src/server/Services/DataService.lua         → salvamento com trava de sessão
+src/server/Services/MonetizationService.lua → gamepasses, compras, boosts, regras de itens aleatórios
+src/server/Services/CombatService.lua       → monstros, ataque, divisão de recompensa
+src/server/Services/PetService.lua          → ovos, mochila, equipar pets
+src/server/Services/WorldService.lua        → desbloquear, teleportar, barreiras
+src/server/Services/WeaponService.lua       → espada na mão e placa VIP
+src/server/Services/MapBuilder.lua          → gera o mapa inteiro (terreno, mundos, vila, barracas)
+src/client/UI.client.lua                    → HUD, menus, ataque, números de dano, abertura de ovo
+src/client/PetFollow.client.lua             → pets seguindo os jogadores
+src/client/ZoneAmbience.client.lua          → clima por mundo, barreiras e cadeados
 ```
 
-## O mapa
-
-Tudo é gerado por código quando o servidor liga. Não precisa modelar nada.
-
-- **Vila Inicial:** praça com fonte, postes de luz e o ponto de nascimento.
-- **Campo dos Slimes:** grama, lagos, árvores, arbustos e flores.
-- **Floresta Goblin:** floresta fechada, pinheiros, cogumelos e fogueiras.
-- **Cemitério Sombrio:** lápides, árvores secas, lanternas roxas e névoa.
-- **Cânion dos Ogros:** pilares de arenito, pedras grandes e acampamentos.
-- **Vulcão do Dragão:** chão de basalto, poças de lava com fogo e espinhos de rocha.
-- Montanhas com neve em volta, caminho de pedra ligando tudo e um portão com o nome de cada zona.
-- Ao entrar numa zona, o nome aparece na tela e a névoa e as cores mudam.
-
-Cada monstro tem visual próprio: slime de gelatina, goblin com orelhas e adaga, esqueleto com olhos vermelhos, ogro com chifres e clava, dragão com asas, cauda e fogo.
-
-**Importante:** como o mapa é criado ao rodar o jogo, no Studio ele só aparece quando você aperta **Play**. Para mudar o visual, edite `MapBuilder.lua` (por exemplo, a quantidade de árvores em cada zona). Também dá pra adicionar modelos da Toolbox por cima.
+O servidor decide tudo (dano, moedas, compras, ovos). O cliente só pede ações.
 
 ## Passo a passo
 
-### 1. Colocar o código no Roblox Studio
-
-**Opção A: Rojo (recomendado)**
-1. Instale o plugin do Rojo no Studio e o Rojo no PC.
-2. Nesta pasta, rode `rojo serve`.
-3. No Studio, clique em *Connect* no plugin do Rojo.
-
-**Opção B: manual (copiar e colar)**
-1. `ReplicatedStorage` → crie uma pasta `Shared` → ModuleScript `Config` (cole `Config.lua`).
-2. `ServerScriptService` → pasta `Server` → Script `Main` (cole `Main.server.lua`) → dentro de `Server` uma pasta `Services` com 4 ModuleScripts (`DataService`, `MonetizationService`, `CombatService`, `MapBuilder`).
-3. `StarterPlayer > StarterPlayerScripts` → LocalScript `UI` (cole `UI.client.lua`).
+### 1. Colocar no Roblox Studio
+- **Rojo:** `rojo serve` nesta pasta e *Connect* no plugin.
+- **Claude Code + Studio MCP:** peça para colocar o projeto no Studio seguindo o `default.project.json`.
 
 ### 2. Publicar e liberar o salvamento
-1. *File > Publish to Roblox*.
-2. *Game Settings > Security* → ative **Enable Studio Access to API Services** (senão o salvamento não funciona no Studio).
-3. No Studio o jogo salva num banco separado (`PlayerData_v1_Studio`), então seus testes não mexem no progresso dos jogadores de verdade.
+*File > Publish to Roblox* e ative **Enable Studio Access to API Services** em *Game Settings > Security*. No Studio o jogo salva num banco separado (`SlimeHunter_v1_Studio`).
 
 ### 3. Criar os itens pagos
-1. Acesse [create.roblox.com](https://create.roblox.com) → seu jogo → **Monetization**.
-2. Em **Passes**, crie os 3 gamepasses e coloque à venda.
-3. Em **Developer Products**, crie os 3 pacotes de moedas.
-4. Copie cada ID e cole no `Config.lua` (onde está `Id = 0`). Preços sugeridos já estão lá.
+No [Creator Dashboard](https://create.roblox.com) → seu jogo → **Monetization**: crie os 5 gamepasses e os 5 developer products e cole os IDs no `Config.lua` (onde está `Id = 0`). A loja mostra o preço real do Roblox sozinha.
 
-### 4. Deixar o jogo público
-*Game Settings > Permissions* → **Public**. Coloque ícone, miniaturas e uma descrição chamativa.
+### 4. Testar
+Rode o jogo e confira no *Output* que não há erros. Teste: atacar, comprar espada, abrir ovo, equipar pet, desbloquear Crystal Forest, teleportar e renascer.
 
-## Para ter renda de verdade
+## Próximos passos sugeridos
 
-- O dinheiro só vem se tiver jogador. Os primeiros dias importam muito.
-- Faça um **ícone e miniatura bonitos**. É o que mais influencia os cliques.
-- Use **anúncios patrocinados** do Roblox com pouco Robux para testar.
-- **Atualize sempre** (novo monstro, nova arma, evento). Isso traz jogadores de volta.
-- Ajuste preços no `Config.lua` olhando os dados em *Analytics*.
-- O Roblox fica com 30% de cada venda. Para virar dinheiro real, use o **DevEx** (tem idade mínima e saldo mínimo de Robux; confira as regras e a taxa atuais no site do Roblox).
-
-## Personalizar
-
-Tudo que é número fica no `Config.lua`: adicione armas, monstros (com cor, tamanho, vida, recompensa e distância do centro), mude o preço do renascimento ou o bônus de cada um.
+- Gemas (segunda moeda) e ovos premium
+- Missões diárias, recompensa diária e ranking
+- Combinar pets repetidos para evoluir
+- Modelos 3D próprios para slimes e pets (Blender)

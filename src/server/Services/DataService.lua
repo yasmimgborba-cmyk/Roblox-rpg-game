@@ -9,7 +9,10 @@ local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Co
 
 local DataService = {}
 
-local DEFAULTS = { Coins = 0, Weapon = 1, Rebirths = 0 }
+-- Números salvos (viram atributos do jogador, que o cliente lê)
+local DEFAULTS = { Coins = 0, Weapon = 1, Rebirths = 0, Worlds = 1, NextPetId = 1, BoostCoins = 0, BoostLuck = 0 }
+-- Listas salvas
+local TABLES = { "Receipts", "Pets", "Equipped" }
 local LEADERSTATS = { Coins = "Moedas", Rebirths = "Renascimentos" }
 local AUTOSAVE_INTERVAL = 120
 local LOCK_EXPIRY = 600 -- trava mais velha que isso é de servidor que caiu
@@ -124,11 +127,15 @@ function DataService.Load(player)
 	end
 
 	data = type(data) == "table" and data or {}
-	local profile = { Receipts = type(data.Receipts) == "table" and data.Receipts or {} }
+	local profile = {}
+	for _, key in ipairs(TABLES) do
+		profile[key] = type(data[key]) == "table" and data[key] or {}
+	end
 	for key, default in pairs(DEFAULTS) do
 		profile[key] = type(data[key]) == "number" and data[key] or default
 	end
 	profile.Weapon = math.clamp(profile.Weapon, 1, #Config.Weapons)
+	profile.Worlds = math.clamp(profile.Worlds, 1, #Config.Worlds)
 
 	profiles[player] = profile
 	canSave[player] = true
@@ -165,12 +172,13 @@ function DataService.Save(player, release)
 	if not profile or not canSave[player] then
 		return false
 	end
-	local payload = {
-		Coins = profile.Coins,
-		Weapon = profile.Weapon,
-		Rebirths = profile.Rebirths,
-		Receipts = profile.Receipts,
-	}
+	local payload = {}
+	for key in pairs(DEFAULTS) do
+		payload[key] = profile[key]
+	end
+	for _, key in ipairs(TABLES) do
+		payload[key] = profile[key]
+	end
 	local stillOwner = true
 	local ok = withRetry(function()
 		stillOwner = true
