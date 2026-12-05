@@ -145,13 +145,16 @@ end
 -- Ponto aleatório para recursos de terreno (antes dos enfeites existirem)
 local function terrainSpot(zone, margin)
 	local inner, outer = Config.GetZoneStart(zone), Config.GetZoneEnd(zone)
+	local point = randomPointInRing(inner + margin, outer - margin)
 	for _ = 1, 25 do
-		local point = randomPointInRing(inner + margin, outer - margin)
 		if not nearPath(point, margin + 4) then
-			return point
+			break
 		end
+		point = randomPointInRing(inner + margin, outer - margin)
 	end
-	return randomPointInRing(inner + margin, outer - margin)
+	-- já na altura do relevo
+	local ground = groundAt(point.X, point.Z)
+	return Vector3.new(point.X, ground.Y, point.Z)
 end
 
 -- ===================== Enfeites =====================
@@ -290,14 +293,15 @@ end
 
 -- Abre espaço acima (caso caia num morro)
 local function clearAbove(position, radius)
-	terrain:FillCylinder(CFrame.new(position.X, 6, position.Z), 12, radius, M.Air)
+	terrain:FillCylinder(CFrame.new(position.X, position.Y + 8, position.Z), 16, radius, M.Air)
 end
 
 local function lavaPool(position, radius)
 	clearAbove(position, radius + 2)
-	terrain:FillCylinder(CFrame.new(position.X, -0.8, position.Z), 1.8, radius + 1.5, M.Basalt)
-	terrain:FillCylinder(CFrame.new(position.X, -0.7, position.Z), 1.8, radius, M.CrackedLava)
-	local flame = part(decorProps({ Size = Vector3.one, Position = Vector3.new(position.X, 0.6, position.Z), Transparency = 1 }))
+	local y = position.Y
+	terrain:FillCylinder(CFrame.new(position.X, y - 1.5, position.Z), 3, radius + 1.5, M.Basalt)
+	terrain:FillCylinder(CFrame.new(position.X, y - 0.7, position.Z), 1.8, radius, M.CrackedLava)
+	local flame = part(decorProps({ Size = Vector3.one, Position = Vector3.new(position.X, y + 0.6, position.Z), Transparency = 1 }))
 	flame.Name = "Lava"
 	addFire(flame, math.min(radius, 10), 12)
 	addLight(flame, Color3.fromRGB(255, 100, 30), radius * 3, 2)
@@ -305,8 +309,9 @@ end
 
 local function pond(position, radius)
 	clearAbove(position, radius + 3)
-	terrain:FillCylinder(CFrame.new(position.X, -1.5, position.Z), 3, radius + 2.5, M.Sand)
-	terrain:FillCylinder(CFrame.new(position.X, -1.6, position.Z), 3, radius, M.Water)
+	local y = position.Y
+	terrain:FillCylinder(CFrame.new(position.X, y - 2, position.Z), 4, radius + 2.5, M.Sand)
+	terrain:FillCylinder(CFrame.new(position.X, y - 1.6, position.Z), 3, radius, M.Water)
 end
 
 -- Mais enfeites para os mundos novos
@@ -345,8 +350,9 @@ end
 
 local function frozenPond(position, radius)
 	clearAbove(position, radius + 3)
-	terrain:FillCylinder(CFrame.new(position.X, -1.5, position.Z), 3, radius + 2.5, M.Snow)
-	terrain:FillCylinder(CFrame.new(position.X, -1.2, position.Z), 2.6, radius, M.Ice)
+	local y = position.Y
+	terrain:FillCylinder(CFrame.new(position.X, y - 2, position.Z), 4, radius + 2.5, M.Snow)
+	terrain:FillCylinder(CFrame.new(position.X, y - 1.2, position.Z), 2.6, radius, M.Ice)
 end
 
 local function snowman(position)
@@ -455,9 +461,109 @@ local THEMES = {
 
 local DEFAULT_THEME = { Ground = M.Grass, Color = Color3.fromRGB(110, 185, 75) }
 
+local buildHeightmap
+
 local function getTheme(zone)
 	local world = Config.Worlds[zone]
 	return (world and THEMES[world.Theme]) or DEFAULT_THEME
+end
+
+-- ===================== Relevo =====================
+-- Mapa de altura feito com ruído (math.noise) e gravado em blocos com WriteVoxels.
+-- Cada mundo tem uma "altura de morro" própria; caminho e vila ficam planos.
+
+local AMPLITUDE = { meadow = 3.5, crystal = 6, frozen = 8, lava = 5, dragon = 11 }
+local SECONDARY = { meadow = M.LeafyGrass, crystal = M.Grass, frozen = M.Glacier, lava = M.Rock, dragon = M.Rock }
+local SEED = 17.3
+
+local function smoothstep(a, b, x)
+	local t = math.clamp((x - a) / (b - a), 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local function amplitudeAt(radius)
+	local prevMid, prevAmp = 0, 1
+	for _, world in ipairs(Config.Worlds) do
+		local mid = (world.Inner + world.Outer) / 2
+		local amp = AMPLITUDE[world.Theme] or 4
+		if radius <= mid then
+			return prevAmp + (amp - prevAmp) * smoothstep(prevMid, mid, radius)
+		end
+		prevMid, prevAmp = mid, amp
+	end
+	return prevAmp
+end
+
+local function heightAt(x, z)
+	local radius = math.sqrt(x * x + z * z)
+	if radius > EDGE + 4 then
+		-- sobe em rampa até as montanhas
+		return (radius - EDGE) * 0.3
+	end
+	local n = math.noise(x / 110, z / 110, SEED) + math.noise(x / 38, z / 38, SEED + 5) * 0.4 + math.noise(x / 14, z / 14, SEED + 9) * 0.1
+	local h = math.max((n + 0.35) * amplitudeAt(radius), 0)
+	local pathDistance = (z < 0) and math.abs(x) or math.huge
+	local flat = math.min(
+		smoothstep(PATH_HALF_WIDTH + 2, PATH_HALF_WIDTH + 14, pathDistance),
+		smoothstep(Config.PlazaRadius + 8, Config.PlazaRadius + 22, radius)
+	)
+	return h * flat
+end
+
+local function materialAt(x, z)
+	local radius = math.sqrt(x * x + z * z)
+	if radius > EDGE + 4 then
+		return M.Rock
+	end
+	-- borda irregular entre mundos
+	local jitter = math.noise(x / 22, z / 22, SEED + 20) * 9
+	local zone = math.clamp(Config.GetZoneAt(radius + jitter), 1, LAST_ZONE)
+	local theme = Config.Worlds[zone].Theme
+	if math.noise(x / 26, z / 26, SEED + 30) > 0.22 and SECONDARY[theme] then
+		return SECONDARY[theme]
+	end
+	return getTheme(zone).Ground
+end
+
+function buildHeightmap()
+	local RES = 4
+	local CHUNK = 64
+	local LIMIT = math.ceil((EDGE + 96) / CHUNK) * CHUNK
+	local BOTTOM, TOP = -16, 40
+	for cx = -LIMIT, LIMIT - CHUNK, CHUNK do
+		for cz = -LIMIT, LIMIT - CHUNK, CHUNK do
+			local minCorner = Vector3.new(cx, BOTTOM, cz)
+			local region = Region3.new(minCorner, minCorner + Vector3.new(CHUNK, TOP - BOTTOM, CHUNK)):ExpandToGrid(RES)
+			local nx, ny, nz = CHUNK / RES, (TOP - BOTTOM) / RES, CHUNK / RES
+			local materials, occupancy = {}, {}
+			for ix = 1, nx do
+				materials[ix], occupancy[ix] = {}, {}
+				for iy = 1, ny do
+					materials[ix][iy], occupancy[ix][iy] = {}, {}
+				end
+				local x = cx + (ix - 0.5) * RES
+				for iz = 1, nz do
+					local z = cz + (iz - 0.5) * RES
+					local h = heightAt(x, z)
+					local surface = materialAt(x, z)
+					for iy = 1, ny do
+						local bottom = BOTTOM + (iy - 1) * RES
+						local occ = math.clamp((h - bottom) / RES, 0, 1)
+						if occ <= 0 then
+							materials[ix][iy][iz] = M.Air
+						elseif bottom < h - 8 then
+							materials[ix][iy][iz] = M.Rock
+						else
+							materials[ix][iy][iz] = surface
+						end
+						occupancy[ix][iy][iz] = occ
+					end
+				end
+			end
+			terrain:WriteVoxels(region, RES, materials, occupancy)
+		end
+		task.wait()
+	end
 end
 
 -- ===================== Partes do mapa =====================
@@ -510,6 +616,10 @@ local function setupLighting()
 	clouds.Density = 0.7
 	clouds.Parent = terrain
 
+	-- grama animada (pcall: algumas versões só deixam ligar no Studio)
+	pcall(function()
+		terrain.Decoration = true
+	end)
 	terrain.WaterColor = Color3.fromRGB(40, 140, 170)
 	terrain.WaterTransparency = 0.6
 	terrain.WaterWaveSize = 0.1
@@ -528,25 +638,14 @@ local function buildTerrain()
 	terrain:SetMaterialColor(M.Ice, Color3.fromRGB(190, 230, 250))
 	terrain:SetMaterialColor(M.Basalt, Color3.fromRGB(55, 48, 48))
 
-	-- Base de pedra embaixo de tudo
-	terrain:FillCylinder(CFrame.new(0, -6, 0), 12, EDGE + 90, M.Rock)
-
-	-- Anéis das zonas, de fora para dentro
-	for zone = LAST_ZONE, 1, -1 do
-		local theme = getTheme(zone)
-		terrain:SetMaterialColor(theme.Ground, theme.Color)
-		terrain:FillCylinder(CFrame.new(0, -4, 0), 8, Config.GetZoneEnd(zone), theme.Ground)
-	end
-
-	-- Morros suaves
 	for zone = 1, LAST_ZONE do
 		local theme = getTheme(zone)
-		for _ = 1, 22 do
-			local radius = rng:NextNumber(8, 16)
-			local point = terrainSpot(zone, radius)
-			terrain:FillBall(Vector3.new(point.X, -radius * 0.78, point.Z), radius, theme.Ground)
-		end
+		terrain:SetMaterialColor(theme.Ground, theme.Color)
 	end
+	terrain:SetMaterialColor(M.LeafyGrass, Color3.fromRGB(85, 160, 70))
+
+	-- Relevo natural com ruído (morros, vales e transições irregulares entre mundos)
+	buildHeightmap()
 
 	-- Recursos especiais de cada zona (lagos, lava, rochas)
 	for zone = 1, LAST_ZONE do
@@ -580,6 +679,49 @@ local function buildTerrain()
 	terrain:FillCylinder(CFrame.new(0, -1.5, 0), 3, Config.PlazaRadius, M.Pavement)
 end
 
+-- Casinha de vila: base de pedra, paredes de madeira, telhado de duas águas, janelas acesas
+local ROOF_COLORS = { Color3.fromRGB(190, 70, 60), Color3.fromRGB(70, 110, 180), Color3.fromRGB(90, 150, 80), Color3.fromRGB(160, 100, 190) }
+
+local function buildHouse(position, roofColor)
+	local ground = groundAt(position.X, position.Z)
+	local cf = CFrame.lookAt(Vector3.new(position.X, ground.Y, position.Z), Vector3.new(0, ground.Y, 0))
+	local model = group("Casa")
+	local wall = Color3.fromRGB(240, 228, 205)
+	local wood = Color3.fromRGB(110, 75, 50)
+	part({ Size = Vector3.new(13, 4, 11), CFrame = cf * CFrame.new(0, -1.2, 0), Color = Color3.fromRGB(135, 130, 125), Material = M.Cobblestone }, model)
+	part({ Size = Vector3.new(12, 7, 10), CFrame = cf * CFrame.new(0, 4.3, 0), Color = wall, Material = M.Plaster }, model)
+	-- vigas de madeira nos cantos
+	for _, x in ipairs({ -6, 6 }) do
+		for _, z in ipairs({ -5, 5 }) do
+			part({ Size = Vector3.new(0.6, 7, 0.6), CFrame = cf * CFrame.new(x, 4.3, z), Color = wood, Material = M.Wood }, model)
+		end
+	end
+	-- telhado (duas cunhas formando a cumeeira)
+	local roof = shade(roofColor, 0.1)
+	-- WedgePart: lado alto fica em +Z, então a da frente fica normal e a de trás gira 180°
+	local wedgeA = Instance.new("WedgePart")
+	wedgeA.Anchored = true
+	wedgeA.Size = Vector3.new(13.4, 4.5, 6)
+	wedgeA.CFrame = cf * CFrame.new(0, 10.05, -2.7)
+	wedgeA.Color = roof
+	wedgeA.Material = M.Slate
+	wedgeA.Parent = model
+	local wedgeB = wedgeA:Clone()
+	wedgeB.CFrame = cf * CFrame.new(0, 10.05, 2.7) * CFrame.Angles(0, math.pi, 0)
+	wedgeB.Parent = model
+	-- chaminé
+	part({ Size = Vector3.new(1.6, 4, 1.6), CFrame = cf * CFrame.new(3.5, 11.5, 2), Color = Color3.fromRGB(150, 80, 60), Material = M.Brick }, model)
+	-- porta e janelas (de frente para a fonte)
+	part({ Size = Vector3.new(2.4, 4.2, 0.3), CFrame = cf * CFrame.new(0, 2.9, -5.1), Color = wood, Material = M.WoodPlanks }, model)
+	for _, x in ipairs({ -3.6, 3.6 }) do
+		local window = part({ Size = Vector3.new(2, 1.8, 0.3), CFrame = cf * CFrame.new(x, 4.6, -5.1), Color = Color3.fromRGB(255, 215, 140), Material = M.Neon }, model)
+		window.CastShadow = false
+		part(decorProps({ Size = Vector3.new(2.4, 0.3, 0.6), CFrame = cf * CFrame.new(x, 3.6, -5.2), Color = wood, Material = M.Wood }), model)
+	end
+	-- floreira
+	part(decorProps({ Size = Vector3.new(2.2, 0.5, 0.7), CFrame = cf * CFrame.new(-3.6, 3.3, -5.5), Color = Color3.fromRGB(230, 80, 110), Material = M.Grass }), model)
+end
+
 local function buildVillage()
 	-- Fonte no centro
 	local fountain = group("Fonte")
@@ -609,6 +751,12 @@ local function buildVillage()
 		local position = Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
 		local ground = groundAt(position.X, position.Z)
 		MapBuilder.BuildEggStand(Vector3.new(position.X, ground.Y, position.Z), index, egg)
+	end
+
+	-- Casinhas em volta da vila (deixando o caminho livre)
+	for i, degrees in ipairs({ 200, 232, 308, 340 }) do
+		local angle = math.rad(degrees)
+		buildHouse(Vector3.new(math.cos(angle) * 40, 0, math.sin(angle) * 40), ROOF_COLORS[i])
 	end
 
 	-- Loja de armas, a oeste da praça
@@ -679,11 +827,11 @@ local function buildBarrier(zone, world)
 	local width = 2 * math.pi * radius / segments + 0.6
 	for i = 1, segments do
 		local angle = (i / segments) * math.pi * 2
-		local position = Vector3.new(math.cos(angle) * radius, 7, math.sin(angle) * radius)
+		local position = Vector3.new(math.cos(angle) * radius, 10, math.sin(angle) * radius)
 		local wall = Instance.new("Part")
 		wall.Anchored = true
-		wall.Size = Vector3.new(width, 22, 1)
-		wall.CFrame = CFrame.lookAt(position, Vector3.new(0, 7, 0))
+		wall.Size = Vector3.new(width, 34, 1)
+		wall.CFrame = CFrame.lookAt(position, Vector3.new(0, 10, 0))
 		wall.Material = M.ForceField
 		wall.Color = world.Color
 		wall.Transparency = 0.3
@@ -835,6 +983,18 @@ function MapBuilder.Build()
 	setupLighting()
 	buildTerrain()
 	buildVillage()
+
+	-- Postes iluminando o caminho, com a cor de cada mundo
+	for z = 28, EDGE - 10, 26 do
+		local zone = math.clamp(Config.GetZoneAt(z), 1, LAST_ZONE)
+		local nearGate = math.abs(z - Config.Worlds[zone].Inner) < 6
+		if not nearGate then
+			for _, x in ipairs({ -(PATH_HALF_WIDTH + 2), PATH_HALF_WIDTH + 2 }) do
+				local ground = groundAt(x, -z)
+				lantern(Vector3.new(x, ground.Y, -z), Config.Worlds[zone].Color:Lerp(Color3.fromRGB(255, 220, 150), 0.5), 6)
+			end
+		end
+	end
 
 	for zone, world in ipairs(Config.Worlds) do
 		local gate = buildGate(-world.Inner, world.Name, world.Color)
