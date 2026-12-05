@@ -1,5 +1,6 @@
 -- Gera o mapa inteiro por código: terreno, zonas temáticas, decoração e iluminação.
 -- Usa uma semente fixa, então o mapa sai igual toda vez.
+local InsertService = game:GetService("InsertService")
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -157,11 +158,102 @@ local function terrainSpot(zone, margin)
 	return Vector3.new(point.X, ground.Y, point.Z)
 end
 
+-- ===================== Modelos grátis da Creator Store =====================
+-- Modelos grátis, sem scripts e de criadores verificados. Se algum não carregar
+-- (sem internet, API desligada etc.), o enfeite feito por código é usado no lugar.
+-- Height = altura final em studs (antes da escala do enfeite).
+local STORE_ASSETS = {
+	Tree = { Ids = { 4893246329, 3287226226 }, Height = 13 },
+	Bush = { Ids = { 14720410685 }, Height = 3.5 },
+	Flower = { Ids = { 16071638063 }, Height = 1.6 },
+	Mushroom = { Ids = { 4644085527 }, Height = 3 },
+	DeadTree = { Ids = { 5575673162 }, Height = 11 },
+}
+
+local storeTemplates = {}
+
+local function loadStoreAssets()
+	for key, info in pairs(STORE_ASSETS) do
+		local list = {}
+		for _, id in ipairs(info.Ids) do
+			local ok, container = pcall(InsertService.LoadAsset, InsertService, id)
+			if ok and container then
+				-- tira qualquer script por segurança
+				for _, d in ipairs(container:GetDescendants()) do
+					if d:IsA("BaseScript") or d:IsA("ModuleScript") then
+						d:Destroy()
+					end
+				end
+				local model = Instance.new("Model")
+				model.Name = key
+				for _, child in ipairs(container:GetChildren()) do
+					if child:IsA("Model") or child:IsA("BasePart") or child:IsA("Folder") then
+						child.Parent = model
+					end
+				end
+				container:Destroy()
+				local hasPart = false
+				for _, d in ipairs(model:GetDescendants()) do
+					if d:IsA("BasePart") then
+						d.Anchored = true
+						d.CanCollide = false
+						d.CanTouch = false
+						d.CanQuery = false
+						d.CastShadow = true
+						hasPart = true
+					end
+				end
+				if hasPart then
+					local _, size = model:GetBoundingBox()
+					model:SetAttribute("BaseHeight", size.Y)
+					table.insert(list, model)
+				else
+					model:Destroy()
+				end
+			else
+				warn(("[MapBuilder] Modelo %d (%s) não carregou: %s"):format(id, key, tostring(container)))
+			end
+		end
+		if #list > 0 then
+			storeTemplates[key] = list
+		end
+	end
+end
+
+-- Coloca um modelo da Store em cima do chão. Retorna false se não houver modelo.
+local function placeStore(key, position, scale)
+	local list = storeTemplates[key]
+	if not list then
+		return false
+	end
+	local model = list[rng:NextInteger(1, #list)]:Clone()
+	local wanted = STORE_ASSETS[key].Height * (scale or 1)
+	local base = model:GetAttribute("BaseHeight")
+	if base and base > 0 then
+		model:ScaleTo(model:GetScale() * wanted / base)
+	end
+	model:PivotTo(CFrame.new(position) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0))
+	-- apoia a base no chão (um pouco enterrado para não flutuar no relevo)
+	local cf, size = model:GetBoundingBox()
+	local bottom = cf.Position.Y - size.Y / 2
+	model:PivotTo(model:GetPivot() + Vector3.new(0, position.Y - bottom - 0.3, 0))
+	model.Parent = mapFolder
+	-- base invisível para o findSpot enxergar o enfeite
+	part({
+		Size = Vector3.new(1, 1, 1), Position = position + Vector3.new(0, 0.5, 0),
+		Transparency = 1, CanCollide = false, CanTouch = false, Name = "Base",
+	}, model)
+	return true
+end
+
 -- ===================== Enfeites =====================
 
 local WOOD = Color3.fromRGB(105, 72, 45)
 
 local function roundTree(position, scale, leafColor)
+	if placeStore("Tree", position, scale) then
+		return
+	end
 	local model = group("Arvore")
 	local height = 7 * scale
 	vcyl(position + Vector3.new(0, height / 2, 0), height, 1.4 * scale, { Color = WOOD, Material = M.Wood }, model)
@@ -186,6 +278,9 @@ local function pineTree(position, scale, leafColor)
 end
 
 local function deadTree(position, scale, color)
+	if placeStore("DeadTree", position, scale) then
+		return
+	end
 	local model = group("ArvoreSeca")
 	local height = 9 * scale
 	vcyl(position + Vector3.new(0, height / 2, 0), height, 1.2 * scale, { Color = color, Material = M.Wood }, model)
@@ -206,12 +301,18 @@ local FLOWER_COLORS = {
 }
 
 local function flower(position)
+	if placeStore("Flower", position, rng:NextNumber(0.8, 1.2)) then
+		return
+	end
 	local model = group("Flor")
 	part(decorProps({ Size = Vector3.new(0.15, 1, 0.15), Position = position + Vector3.new(0, 0.5, 0), Color = Color3.fromRGB(60, 140, 50) }), model)
 	ball(position + Vector3.new(0, 1.1, 0), 0.7, decorProps({ Color = FLOWER_COLORS[rng:NextInteger(1, #FLOWER_COLORS)] }), model)
 end
 
 local function bush(position, scale, color)
+	if placeStore("Bush", position, scale) then
+		return
+	end
 	local model = group("Arbusto")
 	for _ = 1, 3 do
 		local offset = Vector3.new(rng:NextNumber(-1, 1) * scale, 0.8 * scale, rng:NextNumber(-1, 1) * scale)
@@ -220,6 +321,9 @@ local function bush(position, scale, color)
 end
 
 local function mushroom(position, scale)
+	if placeStore("Mushroom", position, scale) then
+		return
+	end
 	local model = group("Cogumelo")
 	local red = Color3.fromRGB(210, 50, 50)
 	vcyl(position + Vector3.new(0, 0.8 * scale, 0), 1.6 * scale, 0.6 * scale, { Color = Color3.fromRGB(240, 230, 210) }, model)
@@ -981,6 +1085,7 @@ function MapBuilder.Build()
 	end
 
 	setupLighting()
+	loadStoreAssets()
 	buildTerrain()
 	buildVillage()
 

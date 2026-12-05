@@ -73,3 +73,9 @@ Rode o jogo e confira no *Output* que não há erros. Teste: atacar, comprar esp
 - Missões diárias, recompensa diária e ranking
 - Combinar pets repetidos para evoluir
 - Modelos 3D próprios para slimes e pets (Blender)
+
+## Modelos da Creator Store
+
+O `MapBuilder` carrega alguns modelos grátis da Creator Store (árvores, arbustos, flores, cogumelos e árvores secas) com `InsertService:LoadAsset`. Os IDs ficam na tabela `STORE_ASSETS`. Todos são grátis, sem scripts e de criadores verificados. Se um modelo não carregar, aparece um aviso no Output e o jogo usa o enfeite feito por código.
+
+Para funcionar, ligue *Enable Studio Access to API Services*. Se aparecer aviso de permissão no Output, abra cada ID na Creator Store e clique em **Get** para colocar o modelo no seu inventário.
